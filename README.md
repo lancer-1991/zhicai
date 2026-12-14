@@ -1,5 +1,9 @@
 # 智财 Zhicai
 
+**简体中文** · [English](README.en.md)
+
+Zhicai is an offline personal finance app for Windows. Reconcile WeChat Pay, Alipay, and bank statements, track spending, and see how your savings compare with your monthly goals. [Read the English guide →](README.en.md)
+
 一款在 Windows 本地运行的个人财务规划工具。用 Python 和 PySide6 编写桌面界面，使用 Go 调用 [ezBookkeeping v2.2.0](https://github.com/mayswind/ezbookkeeping/tree/v2.2.0) 的账单转换组件。日常记账无需启动 Web 服务或注册账号。
 
 当前源码对应智财 **1.26**。本仓库仅提供源码及构建说明。首次构建需要联网获取依赖。
