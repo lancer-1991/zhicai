@@ -1,6 +1,7 @@
 import sys, copy, traceback, hashlib, calendar
 import personal as pi
 import savings as sp
+import overview as ov
 from collections import Counter
 from datetime import datetime
 from PySide6.QtCore import (
@@ -2836,6 +2837,484 @@ class SavingsDialog(QDialog):
             self.refresh()
 
 
+# Monthly overview. The small and expanded charts share the same gaps and colours.
+OV_PURPLE = "#8461ba"
+OV_LINES = [
+    [("assets", "总资产", TEAL), ("cash", "流动资产", BLUE), ("fixed", "固定资产", GOLD)],
+    [("due", "应收", BLUE), ("received", "已收", TEAL)],
+    [("debt", "总负债", RED), ("owed", "账户欠款", GOLD), ("principal", "贷款本金", BLUE)],
+    [("target", "计划投入", BLUE), ("net", "净投入", OV_PURPLE), ("profit", "盈亏", TEAL)],
+    [("market", "持仓市值", OV_PURPLE), ("cost", "持仓成本", BLUE)],
+]
+OV_TITLES = ["资产分析", "固定收入", "负债", "投资", "投资持仓"]
+OV_PAGES = [2, 15, 4, 11, 13]
+
+
+def ov_amount(v):
+    return money(v) if v is not None else "—"
+
+
+class MonthCurve(QWidget):
+    def __init__(self, rows, lines, select=None, jump=None):
+        super().__init__()
+        self.rows, self.lines, self.select, self.jump = rows, lines, select, jump
+        self.focus = 0
+        self.hover = -1
+        self.left = 0
+        self.step = 1
+        if select:
+            self.setMouseTracking(True)
+            self.setCursor(Qt.PointingHandCursor)
+            self.setMinimumHeight(158)
+            self.setObjectName("monthCurve")
+        else:
+            self.setFixedHeight(31)
+            self.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+    def point(self, event):
+        return min(len(self.rows) - 1, max(0, round((event.position().x() - self.left) / self.step)))
+
+    def mouseMoveEvent(self, event):
+        if not self.select:
+            return
+        self.hover = self.point(event)
+        r = self.rows[self.hover]
+        text = r["m"] + "\n" + "\n".join(f"{name}   {ov_amount(r.get(k))}" for k, name, c in self.lines)
+        QToolTip.showText(event.globalPosition().toPoint(), text, self)
+        self.update()
+
+    def leaveEvent(self, event):
+        self.hover = -1
+        QToolTip.hideText()
+        self.update()
+
+    def mousePressEvent(self, event):
+        if self.select and event.button() == Qt.LeftButton:
+            self.select(self.point(event))
+
+    def mouseDoubleClickEvent(self, event):
+        if self.jump and event.button() == Qt.LeftButton:
+            self.jump(self.rows[self.point(event)]["m"])
+
+    def paintEvent(self, event):
+        q = QPainter(self)
+        q.setRenderHint(QPainter.Antialiasing)
+        font = q.font()
+        font.setPixelSize(12)
+        q.setFont(font)
+        big = bool(self.select)
+        n = len(self.rows)
+        vals = [r[k] for r in self.rows for k, name, c in self.lines if r.get(k) is not None]
+        low = min(vals, default=0)
+        high = max(vals, default=1)
+        if low == high:
+            pad = max(100, abs(low) * 0.12)
+            low, high = low - pad, high + pad
+            if low < 0 and min(vals, default=0) >= 0:
+                low = 0
+
+        def axis(v):
+            if abs(v) >= 1000000 and high - low >= 400000:
+                return compact(v)
+            return money(v) if high - low < 500 else f"{v / 100:,.0f}"
+
+        self.left = max([q.fontMetrics().horizontalAdvance(axis(v)) for v in (low, high)]) + 14 if big else 4
+        right = self.width() - (21 if big else 4)
+        self.step = max(1, (right - self.left) / max(1, n - 1))
+        top = 12 if big else 4
+        bottom = self.height() - (29 if big else 4)
+
+        def X(i):
+            return self.left + self.step * i
+
+        def Y(v):
+            return bottom - (bottom - top) * (v - low) / (high - low)
+
+        def line(x, y, ex, ey, c, width=1, dash=False):
+            q.setPen(QPen(QColor(c), width, Qt.DashLine if dash else Qt.SolidLine))
+            q.drawLine(QPointF(x, y), QPointF(ex, ey))
+
+        if big:
+            if vals:
+                for j in range(5):
+                    value = low + (high - low) * j / 4
+                    y = Y(value)
+                    line(self.left, y, right, y, "#e6eeed")
+                    q.setPen(QColor(MUTED))
+                    q.drawText(
+                        QRectF(0, y - 10, self.left - 9, 20), Qt.AlignRight | Qt.AlignVCenter, axis(value)
+                    )
+                if low < 0 < high:
+                    line(self.left, Y(0), right, Y(0), "#9db7b4")
+            for i, r in enumerate(self.rows):
+                selected = i == self.focus
+                if selected or i == self.hover:
+                    line(X(i), top, X(i), bottom, "#67af9f" if selected else "#a9bebb", 1, True)
+                if self.step < 30 and i % 2 == 1 and not selected:
+                    continue
+                q.setPen(QColor(TEAL if selected else MUTED))
+                text = r["m"][-2:] + "月" if self.step > 30 else r["m"][-2:]
+                q.drawText(QRectF(X(i) - 20, bottom + 4, 40, 22), Qt.AlignCenter, text)
+        if not big and len(vals) == 1:
+            q.setPen(QColor(MUTED))
+            q.drawText(self.rect(), Qt.AlignCenter, "仅 1 个月有记录")
+            q.end()
+            return
+        if not vals:
+            q.setPen(QColor(MUTED))
+            q.drawText(
+                self.rect(), Qt.AlignCenter, "这段时间暂无记录，点击右侧进入对应模块" if big else "暂无记录"
+            )
+        for key, name, color in self.lines:
+            last = None
+            for i, r in enumerate(self.rows):
+                val = r.get(key)
+                if val is not None:
+                    if last is not None:
+                        line(
+                            X(i - 1),
+                            Y(last),
+                            X(i),
+                            Y(val),
+                            color,
+                            2.2 if big else 1.7,
+                            key in ("due", "target") or r["m"] > month(),
+                        )
+                last = val
+            for i, r in enumerate(self.rows):
+                if r.get(key) is None:
+                    continue
+                q.setBrush(QColor(color))
+                q.setPen(QPen(QColor("#ffffff"), 1.1))
+                rad = (5 if self.focus == i or i == self.hover else 3.5) if big else 2.6
+                q.drawEllipse(QPointF(X(i), Y(r[key])), rad, rad)
+        q.end()
+
+
+class HomeTrends(QFrame):
+    def __init__(self, owner):
+        super().__init__()
+        self.setObjectName("card")
+        self.setFixedHeight(414)
+        self.owner = owner
+        self.solo = None
+        self.active = getattr(owner, "trend_tab", 0)
+        self.mode = getattr(owner, "trend_span", 0)
+        self.period = owner.m
+        self.host = QVBoxLayout(self)
+        self.host.setContentsMargins(13, 11, 13, 11)
+        self.body = None
+        self.data = {}
+        self.refresh()
+
+    def load(self, mode):
+        if mode not in self.data:
+            self.data[mode] = ov.series(self.owner.d, ov.periods(self.owner.m, mode))
+        return self.data[mode]
+
+    def go(self, page, m=None):
+        w = self.owner
+        w.m = m or self.period
+        if page == 15:
+            w.receipt_mode = 0
+        if page == 13:
+            w.hold_filter = ""
+        if page == 12:
+            w.fixed_mode = 0
+        w.go(page)
+        w.area.verticalScrollBar().setValue(0)
+
+    def switch(self, i):
+        self.solo = None
+        self.period = self.owner.m
+        if i in (1, 3) and not any(any(k in r for k, _, _ in OV_LINES[i]) for r in self.rows):
+            planned = next(
+                (r for r in self.load(3) if r["m"] > self.owner.m and ("due" if i == 1 else "target") in r), None
+            )
+            if planned:
+                self.mode = self.owner.trend_span = 3
+                self.period = planned["m"]
+        if i in (1, 3) and self.mode == 3:
+            preview = next(
+                (r for r in self.load(3) if r["m"] >= self.owner.m and ("due" if i == 1 else "target") in r),
+                None,
+            )
+            if preview:
+                self.period = preview["m"]
+        self.active = self.owner.trend_tab = i
+        self.refresh()
+
+    def isolate(self, k):
+        self.solo = None if self.solo == k else k
+        self.refresh()
+
+    def span(self, i):
+        self.mode = self.owner.trend_span = i
+        self.period = self.owner.m
+        self.refresh()
+
+    def refresh(self):
+        if self.body:
+            self.host.removeWidget(self.body)
+            self.body.hide()
+            self.body.deleteLater()
+        self.body = QWidget()
+        self.host.addWidget(self.body)
+        v = QVBoxLayout(self.body)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(9)
+        rows = self.rows = self.load(self.mode)
+        picker = QComboBox()
+        picker.addItems(["近 12 个月", "近 6 个月", "所选年度", "含未来半年"])
+        picker.setCurrentIndex(self.mode)
+        picker.currentIndexChanged.connect(self.span)
+        put(
+            v,
+            row(
+                lab("月度趋势", 16, INK, True),
+                lab(rows[0]["m"] + "  至  " + rows[-1]["m"], 12, MUTED),
+                None,
+                lab("点图例单看一条曲线，双击月份进入模块", 12, MUTED),
+                picker,
+            ),
+        )
+        cards = row()
+        at = next((r for r in rows if r["m"] == self.owner.m), rows[-1])
+        for i in range(4):
+            chosen = i == min(self.active, 3)
+            line = OV_LINES[i][0]
+            if i == 2 and at.get("debt") is None and any(r.get("owed") != None for r in rows):
+                line = OV_LINES[i][1]
+            if i == 3 and any("net" in r for r in rows):
+                line = OV_LINES[i][1]
+            if i == 3 and at.get(line[0]) is None and at.get("market") != None:
+                line = OV_LINES[4][0]
+            if i == 3 and self.active == 4:
+                line = OV_LINES[4][0]
+            k, label, color = line
+            a = QPushButton()
+            a.setFixedHeight(95)
+            a.setObjectName("overviewTab" + str(i))
+            a.setAccessibleName(OV_TITLES[i] + " · 展开曲线")
+            a.setCursor(Qt.PointingHandCursor)
+            a.setMinimumWidth(1)
+            a.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+            a.setStyleSheet(
+                "QPushButton{border:1px solid "
+                + (color if chosen else "#e3ece9")
+                + ";background:"
+                + ("#f4faf8" if chosen else "#ffffff")
+                + ";border-radius:9px;padding:0} QPushButton:hover{background:#eef7f4}"
+            )
+            a.clicked.connect(lambda checked=False, i=i: self.switch(i))
+            av = QVBoxLayout(a)
+            av.setContentsMargins(10, 6, 10, 5)
+            av.setSpacing(2)
+            dest = 13 if i == 3 and k == "market" else OV_PAGES[i]
+            title = btn(
+                OV_TITLES[i] + " ›",
+                lambda dest=dest, i=i: self.go(dest, self.period if self.active == i else self.owner.m),
+            )
+            title.setToolTip("直接进入" + titles[dest])
+            title.setObjectName("overviewOpen" + str(i))
+            title.setStyleSheet(
+                "QPushButton{font-weight:bold;font-size:14px;background:transparent;color:"
+                + color
+                + ";border:0;padding:0}QPushButton:hover{background:#dcefe9}"
+            )
+            sub = lab(label, 12, MUTED)
+            val = at.get(k)
+            caption = fmt(val) if val is not None else "—"
+            preview_rows = rows
+            if i == 1 and val is None:
+                forecasts = self.load(3)
+                first = next((r for r in forecasts if r["m"] > self.owner.m and "due" in r), None)
+                if first:
+                    preview_rows = forecasts
+                    caption = fmt(first["due"])
+                    sub.setText(first["m"][2:] + " 应收")
+                    title.clicked.disconnect()
+                    title.clicked.connect(
+                        lambda checked=False, m=first["m"]: self.go(15, self.period if self.active == 1 else m)
+                    )
+                    label = first["m"] + " 起应收"
+            amount = lab(caption, 17 if len(caption) < 13 else 14, INK, True)
+            amount.setMinimumWidth(1)
+            amount.setToolTip(caption)
+            info = row(title, None, sub)
+            put(av, info, amount, MonthCurve(preview_rows, [line]))
+            for x in a.findChildren(QLabel):
+                x.setAttribute(Qt.WA_TransparentForMouseEvents)
+            a.setToolTip(f"{label}  {caption}   ·   {preview_rows[0]['m']} 至 {preview_rows[-1]['m']}")
+            cards.addWidget(a, 1)
+        v.addLayout(cards)
+        header = row()
+        header.setSpacing(3)
+        for key, name, c in OV_LINES[self.active]:
+            ink = c if self.solo in (None, key) else "#829493"
+            legend = btn(("┄ " if key in ("due", "target") else "● ") + name, lambda k=key: self.isolate(k))
+            legend.setObjectName("legend_" + key)
+            legend.setStyleSheet(
+                "QPushButton{font-size:12px;border:0;padding:4px 3px;color:"
+                + ink
+                + ";background:"
+                + ("#e7f4f0" if self.solo == key else "white")
+                + "}QPushButton:hover{background:#e7f4f0}"
+            )
+            legend.setToolTip("单击只看" + name + "，再点恢复全部曲线")
+            put(header, legend)
+        put(header, None)
+        if self.active in (3, 4):
+            put(
+                header,
+                btn(
+                    "查看持仓市值" if self.active == 3 else "查看投入与盈亏",
+                    lambda: self.switch(4 if self.active == 3 else 3),
+                    "flat",
+                ),
+            )
+        canvas = QVBoxLayout()
+        canvas.setSpacing(4)
+        canvas.addLayout(header)
+        lines = [x for x in OV_LINES[self.active] if self.solo in (None, x[0])]
+        self.curve = MonthCurve(
+            rows,
+            lines,
+            self.select,
+            lambda m: self.go({"fixed": 16, "owed": 2}.get(self.solo, OV_PAGES[self.active]), m),
+        )
+        canvas.addWidget(self.curve, 1)
+        right = QWidget()
+        right.setFixedWidth(252)
+        self.details = QVBoxLayout(right)
+        self.details.setContentsMargins(7, 0, 0, 0)
+        self.details.setSpacing(3)
+        self.detail = None
+        split = row()
+        split.setSpacing(14)
+        split.addLayout(canvas, 1)
+        split.addWidget(right)
+        v.addLayout(split)
+        self.note = hint("")
+        put(v, self.note)
+        self.select(next((j for j, r in enumerate(rows) if r["m"] == self.period), rows.index(at)))
+
+    def select(self, i):
+        self.curve.focus = i
+        self.curve.update()
+        r = self.rows[i]
+        m = self.period = r["m"]
+        if self.detail:
+            self.details.removeWidget(self.detail)
+            self.detail.hide()
+            self.detail.deleteLater()
+        self.detail = QWidget()
+        self.details.addWidget(self.detail)
+        v = QVBoxLayout(self.detail)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(2)
+        page = OV_PAGES[self.active]
+        put(v, row(lab(m, 14, INK, True), None, btn(titles[page] + "  ›", lambda: self.go(page), "flat")))
+
+        def link(name, k, dest, base=None, value=None):
+            x = r.get(k) if value is None else value
+            amount = ov_amount(x)
+            if base and x is not None:
+                amount += f"  {x / base:.1%}"
+            b = btn("", lambda: self.go(dest))
+            b.setAccessibleName(name + " " + amount + " 进入" + titles[dest])
+            b.setObjectName("overviewLink_" + k)
+            b.setStyleSheet(
+                "QPushButton{padding:0;border:0;border-radius:5px;background:#f6f9f8} QPushButton:hover{background:#e5f4ee}"
+            )
+            b.setFixedHeight(29)
+            b.setToolTip(name + "  " + amount + "   ·   " + titles[dest])
+            bl = QHBoxLayout(b)
+            bl.setContentsMargins(7, 0, 6, 0)
+            label = lab(name, 12, MUTED)
+            label.setMinimumWidth(1)
+            label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            val = lab(amount + "  ›", 12, RED if x is not None and x < 0 else INK, True)
+            put(bl, label, val)
+            for t in (label, val):
+                t.setAttribute(Qt.WA_TransparentForMouseEvents)
+            v.addWidget(b)
+
+        if self.active == 0:
+            link("总资产", "assets", 2)
+            for name, k, dest in [
+                ("流动资产", "cash", 2),
+                ("固定资产", "fixed", 16),
+                ("投资账户", "invested", 2),
+                ("其他正余额", "other", 2),
+            ]:
+                link(name, k, dest, r.get("assets"))
+            note = "资产按正余额统计，历史按期初余额、流水和估值记录还原。持仓单独跟踪，不重复计入。"
+        elif self.active == 1:
+            link("计划应收", "due", 15)
+            link("关联已收", "received", 15)
+            link("剩余待收", "unpaid", 15)
+            if r.get("receipts"):
+                more = btn(f"查看 {len(r['receipts'])} 项收入来源", self.sources, "flat")
+                put(v, more)
+            note = "按计划归属月份汇总。已收仅含固定收入关联的流水，待收按清单剩余金额统计。"
+        elif self.active == 2:
+            link("贷款本金", "principal", 4, r.get("debt"))
+            link("信用卡欠款", "card", 17, r.get("debt"))
+            link("其他负余额", "negative", 2, r.get("debt"))
+            link("总负债", "debt", 2)
+            note = "账户欠款含信用卡及其他负余额。总负债另加登记的贷款本金，缺少本金记录时只展示账户欠款。"
+        elif self.active == 3:
+            for name, k in [
+                ("计划投入", "target"),
+                ("实际投入", "paid"),
+                ("实际取出", "withdrawn"),
+                ("当月盈亏", "profit"),
+            ]:
+                link(name, k, 11)
+            put(v, btn("投资持仓  ›", lambda: self.go(13), "flat"))
+            note = "净投入为实际投入减取出。盈亏按投资计划中的月度记录显示，未填月份留空。"
+        else:
+            link("持仓市值", "market", 13)
+            link("持仓成本", "cost", 13)
+            if r.get("priced") == r.get("count") and r.get("cost") != None and r.get("market") != None:
+                link("浮动盈亏", "gain", 13, value=r["market"] - r["cost"])
+            if r.get("count") != None:
+                put(v, hint(f"已估值 {r['priced']} / {r['count']} 项，市值合计仅含已估值项。"))
+            note = "按保存时登记的持仓汇总，市值可能来自不同估值日。缺少当月记录时留空。"
+        v.addStretch()
+        if self.active in (0, 2, 4):
+            if m > month():
+                note = "未来月份没有实际余额。" + note
+            elif m < month():
+                note += " 点击进入当前管理清单。"
+        if (
+            self.active in (1, 3)
+            and self.mode != 3
+            and not any(rr.get("due" if self.active == 1 else "target") is not None for rr in self.rows)
+        ):
+            note = "可切换「含未来半年」查看下月起的计划。" + note
+        self.note.setText(note)
+
+    def sources(self):
+        m = self.period
+        items = self.rows[self.curve.focus].get("receipts", [])
+        dlg, v = modal(self, "固定收入构成 · " + m)
+        dlg.resize(610, 395)
+        put(
+            v,
+            table(
+                ["来源", "计划应收", "关联已收"],
+                [(name, money(x), money(y)) for name, x, y in items],
+                height=170,
+            ),
+            row(None, btn("关闭", dlg.reject), btn("进入固定收入", dlg.accept, "primary")),
+        )
+        if dlg.exec():
+            self.go(15)
+        dlg.deleteLater()
+
+
 class Window(QMainWindow):
     def __init__(self, d, pw=""):
         super().__init__()
@@ -2853,7 +3332,7 @@ class Window(QMainWindow):
         self.people_span = 0
         self.sort_state = {}
         self.flow_filters = QSettings(str(DB.parent / "分析选项.ini"), QSettings.IniFormat)
-        self.setWindowTitle("智财 1.26   ·   ezBookkeeping 个人财务桌面版")
+        self.setWindowTitle("智财 1.27   ·   ezBookkeeping 个人财务桌面版")
         self.setWindowIcon(QIcon(str(Path(__file__).with_name("leaf.svg"))))
         self.resize(1230, 824)
         self.setMinimumSize(940, 650)
@@ -4639,6 +5118,7 @@ class Window(QMainWindow):
         try:
             fn()
             bb.sync(self.d)
+            ov.capture(self.d)
             if self.real == None:
                 save(DB, encode(self.d, self.pw))
         except Exception:
@@ -4830,6 +5310,7 @@ class Window(QMainWindow):
                 ),
             )
             self.v.addWidget(c)
+        self.v.addWidget(HomeTrends(self))
         receipts = [x for x in rec.rows_for(self.d, self.m, True) if x["left"]]
         if receipts:
             x = receipts[0]
@@ -8569,7 +9050,7 @@ class Window(QMainWindow):
             )
             self.v.addWidget(c)
         self.v.addWidget(
-            hint("智财 1.26   ·   本地离线运行   ·   账单导入使用 ezBookkeeping v2.2.0 转换组件（MIT）。")
+            hint("智财 1.27   ·   本地离线运行   ·   账单导入使用 ezBookkeeping v2.2.0 转换组件（MIT）。")
         )
 
     def folder(self):
@@ -8768,6 +9249,9 @@ def main():
             import savingschecks
 
             report += savingschecks.verify()
+            import overviewchecks
+
+            report += overviewchecks.verify()
             w.fixed_tab(3)
             app.processEvents()
             assert w.area.widget().findChild(QTableWidget, "futureGrid").rowCount() == 12

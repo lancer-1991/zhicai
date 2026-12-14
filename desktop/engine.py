@@ -211,6 +211,9 @@ def decode(blob, password=""):
     d = json.loads(blob)
     if not isinstance(d, dict) or d.get("schema") != 1:
         raise ValueError("不支持的账本版本。")
+    import overview
+
+    overview.validate(d)
     for k in ["accounts", "tx", "loans", "goals", "budgets", "events"]:
         if not isinstance(d[k], list) or len({r["id"] for r in d[k]}) != len(d[k]):
             raise ValueError("账本格式有误。")

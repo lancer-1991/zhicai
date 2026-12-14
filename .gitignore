@@ -28,6 +28,8 @@
 !/desktop/extra_banks.py
 !/desktop/fixedassets.py
 !/desktop/incomes.py
+!/desktop/overview.py
+!/desktop/overviewchecks.py
 !/desktop/ownmoves.py
 !/desktop/paymentsortchecks.py
 !/desktop/personal.py

@@ -4,10 +4,11 @@
 
 Zhicai is a personal finance app for Windows that keeps your ledger on your computer. Bring together transactions from WeChat Pay, Alipay, and supported Chinese banks, then use that history to set a savings goal and track your progress. Day-to-day use works offline, with no sign-up or web server required.
 
-**Version 1.26** has a Simplified Chinese interface. This guide includes the Chinese menu labels so you can follow along. The repository provides source code and build instructions. The first build requires an internet connection.
+**Version 1.27** has a Simplified Chinese interface. This guide includes the Chinese menu labels so you can follow along. The repository provides source code and build instructions. The first build requires an internet connection.
 
 ## What you can do
 
+- **Explore monthly trends.** In 财务总览, compare assets, recurring income, debt, and investments. Click a month for a breakdown or double-click to open its module. Saving ledger changes records the current month’s loan principal and portfolio totals. Missing historical values stay blank.
 - **Reconcile statements.** If a purchase appears in both a payment app and a bank statement, review the suggested match before importing it. Identify transfers between your own accounts and label multiple transactions at once. Bank formats change, so check transaction counts and totals before you confirm an import.
 - **Explore income and spending.** Compare monthly or yearly category breakdowns. Select a person or merchant to see money received and paid in one place.
 - **Plan for upcoming bills.** Track recurring income, fixed expenses, loan installments, and credit card payments alongside your budget. Record investment holdings, property, and vehicles.
