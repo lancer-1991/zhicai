@@ -58,3 +58,15 @@
 .venv/
 .build/
 dist/
+!/.github/
+!/.github/workflows/
+!/.github/ISSUE_TEMPLATE/
+!/examples/
+!/tests/
+!/tests/test_goal.py
+!/examples/goal.py
+!/.github/workflows/checks.yml
+!/.github/ISSUE_TEMPLATE/bug.md
+!/.github/ISSUE_TEMPLATE/feature.md
+!/CHANGELOG.md
+!/CONTRIBUTING.md

@@ -1,12 +1,24 @@
 # 智财 Zhicai
 
-**简体中文** · [English](README.en.md)
+**简体中文** · [English](README.en.md) · [Contributing](CONTRIBUTING.md) · [v1.27](CHANGELOG.md)
 
 Zhicai is an offline personal finance app for Windows. Reconcile WeChat Pay, Alipay, and bank statements, track spending, and see how your savings compare with your monthly goals. [Read the English guide →](README.en.md)
 
 一款在 Windows 本地运行的个人财务规划工具。用 Python 和 PySide6 编写桌面界面，使用 Go 调用 [ezBookkeeping v2.2.0](https://github.com/mayswind/ezbookkeeping/tree/v2.2.0) 的账单转换组件。日常记账无需启动 Web 服务或注册账号。
 
 当前源码对应智财 **1.27**。本仓库仅提供源码及构建说明。首次构建需要联网获取依赖。
+
+## 跨年储蓄示例
+
+[示例脚本](examples/goal.py)只调用计划计算模块，不打开个人账本。目标为 1,200 元，初始存款 200 元。11 月存入 250 元，12 月存入 150 元。
+
+| 2026 年 12 月末 | 2027 年 1 月 | 2027 年 2 月 |
+| --- | --- | --- |
+| 已存 600 元 | 还需存 300 元 | 再存 300 元达标 |
+
+12 月已有记录，剩余月份从 1 月算起。到期日为 2027 年 2 月 28 日。
+
+运行方式见[贡献指南](CONTRIBUTING.md)。
 
 ## 可以做什么
 

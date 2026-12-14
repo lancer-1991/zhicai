@@ -1,10 +1,16 @@
 # Zhicai 智财
 
-[简体中文](README.md) · **English**
+[简体中文](README.md) · **English** · [Contributing](CONTRIBUTING.md) · [v1.27](CHANGELOG.md)
 
 Zhicai is a personal finance app for Windows that keeps your ledger on your computer. Bring together transactions from WeChat Pay, Alipay, and supported Chinese banks, then use that history to set a savings goal and track your progress. Day-to-day use works offline, with no sign-up or web server required.
 
 **Version 1.27** has a Simplified Chinese interface. This guide includes the Chinese menu labels so you can follow along. The repository provides source code and build instructions. The first build requires an internet connection.
+
+## A savings goal across two years
+
+The [example](examples/goal.py) runs the planning code without opening a ledger. Start with CNY 200 toward a CNY 1,200 goal. Deposit 250 in November and 150 in December 2026. December already has a record, so the remaining 600 is split between January and February 2027. Expect two deposits of 300 and an end date of February 28.
+
+See [test instructions](CONTRIBUTING.md).
 
 ## What you can do
 
